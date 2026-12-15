@@ -9,6 +9,10 @@ Monthly churn prediction, cohort retention, and an offer-ROI case that is driven
 ![Cohorts](https://img.shields.io/badge/cohorts-monthly%20retention-success)
 ![Synthetic benchmark](https://img.shields.io/badge/data-synthetic%20benchmark-lightgrey)
 
+![Live Demo](docs/demo.gif)
+
+*Recorded from the real CLI-generated report: churn model, calibration, permutation importance, cohort retention, uplift deciles, and offer ROI.*
+
 A boutique fitness chain with four studios, twelve thousand members, and twenty-four months of history is the synthetic setting. The pipeline is not tied to fitness: any monthly membership business with a cancellation event can use the same contract.
 
 ## The three-spreadsheet problem
