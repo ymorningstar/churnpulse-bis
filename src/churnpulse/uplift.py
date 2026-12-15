@@ -1,4 +1,4 @@
-"""T-learner uplift estimation and randomised-experiment evaluation."""
+"""Cross-fitted S-learner uplift estimation on a randomised offer experiment."""
 
 from __future__ import annotations
 
@@ -18,11 +18,6 @@ from sklearn.preprocessing import StandardScaler
 from .schema import FEATURES
 
 UPLIFT_PARAMS: dict[str, Any] = {"alpha": 2.0, "max_iter": 2000}
-INTERACTIONS: tuple[str, ...] = (
-    "treatment",
-    "treatment_x_engagement",
-    "treatment_x_tenure",
-)
 
 
 def _pipeline() -> Pipeline:
@@ -49,6 +44,12 @@ class UpliftBundle:
     metadata: dict[str, Any]
 
 
+def uplift_effect(model: Pipeline, features: pd.DataFrame) -> np.ndarray:
+    treated = model.predict_proba(_design(features, np.ones(len(features))))[:, 1]
+    control = model.predict_proba(_design(features, np.zeros(len(features))))[:, 1]
+    return np.asarray(treated - control, dtype=float)
+
+
 def _qini(
     uplift: np.ndarray, treatment: np.ndarray, retained: np.ndarray
 ) -> tuple[float, float]:
@@ -67,7 +68,7 @@ def _qini(
     if final <= 0:
         return 0.0, 0.0
     normalized = float(np.mean(qini / final))
-    return round(normalized, 6), round(normalized - 0.5, 6)
+    return round(min(normalized, 1.0), 6), round(normalized - 0.5, 6)
 
 
 def _observed_difference(
@@ -83,10 +84,12 @@ def _observed_difference(
 def evaluate_uplift(
     uplift: np.ndarray, treatment: np.ndarray, retained: np.ndarray
 ) -> dict[str, Any]:
+    treatment = np.asarray(treatment, dtype=int)
+    retained = np.asarray(retained, dtype=int)
     qini_auc, qini_coefficient = _qini(uplift, treatment, retained)
     order = np.argsort(uplift)[::-1]
-    deciles: list[dict[str, Any]] = []
     boundaries = np.linspace(0, len(order), 11, dtype=int)
+    deciles: list[dict[str, Any]] = []
     for index in range(10):
         selected = order[boundaries[index] : boundaries[index + 1]]
         if len(selected) == 0:
@@ -117,12 +120,16 @@ def evaluate_uplift(
     }
 
 
-def train_uplift(
+def cross_fit_evaluation(
     features: pd.DataFrame,
     retained: np.ndarray,
     treatment: np.ndarray,
     seed: int = 7,
-) -> tuple[UpliftBundle, dict[str, Any]]:
+    folds: int = 5,
+) -> tuple[np.ndarray, float, dict[str, Any]]:
+    """Out-of-fold uplift for every experiment row, then a Qini/decile evaluation."""
+    if folds < 2:
+        raise ValueError("folds must be at least 2")
     missing = [column for column in FEATURES if column not in features.columns]
     if missing:
         raise ValueError(f"missing feature columns: {', '.join(missing)}")
@@ -131,61 +138,55 @@ def train_uplift(
     treatment = np.asarray(treatment, dtype=int)
     if np.unique(treatment).size < 2:
         raise ValueError("experiment needs both treated and control rows")
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng(seed + 11)
     order = rng.permutation(len(features))
-    train_end = int(0.6 * len(features))
-    calibration_end = int(0.8 * len(features))
-    train_index = order[:train_end]
-    calibration_index = order[train_end:calibration_end]
-    test_index = order[calibration_end:]
-    X_train, X_test = features.iloc[train_index], features.iloc[test_index]
-    t_train, t_test = treatment[train_index], treatment[test_index]
-    y_train, y_test = retained[train_index], retained[test_index]
-    if (
-        np.unique(t_train).size < 2
-        or np.unique(t_test).size < 2
-        or np.unique(treatment[calibration_index]).size < 2
-    ):
-        raise ValueError("experiment split lost one of the arms")
+    fold_indices = np.array_split(order, folds)
+    raw = np.zeros(len(features), dtype=float)
+    for index in range(folds):
+        test_index = fold_indices[index]
+        train_index = np.concatenate(
+            [fold for position, fold in enumerate(fold_indices) if position != index]
+        )
+        if np.unique(treatment[train_index]).size < 2:
+            raise ValueError("a cross-fitting fold lost one of the arms")
+        model = _pipeline()
+        model.fit(
+            _design(features.iloc[train_index], treatment[train_index]),
+            retained[train_index],
+        )
+        raw[test_index] = uplift_effect(model, features.iloc[test_index])
+
+    observed = _observed_difference(
+        np.ones(len(features), dtype=bool), treatment, retained
+    )
+    predicted_mean = float(raw.mean())
+    if observed is not None and predicted_mean > 0:
+        scale = float(np.clip(observed / predicted_mean, 0.1, 3.0))
+    else:
+        scale = 1.0
+    return raw * scale, scale, evaluate_uplift(raw * scale, treatment, retained)
+
+
+def train_uplift(
+    features: pd.DataFrame,
+    retained: np.ndarray,
+    treatment: np.ndarray,
+    seed: int = 7,
+) -> tuple[UpliftBundle, dict[str, Any]]:
+    features = features.loc[:, list(FEATURES)]
+    retained = np.asarray(retained, dtype=int)
+    treatment = np.asarray(treatment, dtype=int)
+    _, scale, evaluation = cross_fit_evaluation(features, retained, treatment, seed=seed)
 
     model = _pipeline()
-    model.fit(_design(X_train, t_train), y_train)
-    calibration_features = features.iloc[calibration_index]
-    calibration_treatment = treatment[calibration_index]
-    calibration_retained = retained[calibration_index]
-    raw_calibration = (
-        model.predict_proba(_design(calibration_features, np.ones(len(calibration_features))))[:, 1]
-        - model.predict_proba(_design(calibration_features, np.zeros(len(calibration_features))))[:, 1]
-    )
-    observed_calibration = _observed_difference(
-        np.ones(len(calibration_index), dtype=bool),
-        calibration_treatment,
-        calibration_retained,
-    )
-    predicted_mean = float(raw_calibration.mean())
-    if observed_calibration is not None and predicted_mean > 0:
-        uplift_scale = float(np.clip(observed_calibration / predicted_mean, 0.1, 3.0))
-    else:
-        uplift_scale = 1.0
-    raw_predicted = (
-        model.predict_proba(_design(X_test, np.ones(len(X_test))))[:, 1]
-        - model.predict_proba(_design(X_test, np.zeros(len(X_test))))[:, 1]
-    )
-    predicted = raw_predicted * uplift_scale
-    evaluation = evaluate_uplift(predicted, t_test, y_test)
+    model.fit(_design(features, treatment), retained)
     metadata: dict[str, Any] = {
         "features": list(FEATURES),
         "params": dict(UPLIFT_PARAMS),
-        "model": "s-learner logistic with treatment interactions",
+        "model": "cross-fitted S-learner logistic with treatment interactions",
         "seed": seed,
-        "train_rows": int(len(train_index)),
-        "calibration_rows": int(len(calibration_index)),
-        "test_rows": int(len(test_index)),
-        "uplift_scale": uplift_scale,
-        "calibration": {
-            "observed_uplift": observed_calibration,
-            "mean_raw_prediction": round(predicted_mean, 6),
-        },
+        "rows": len(features),
+        "uplift_scale": scale,
         "evaluation": evaluation,
         "created_at": datetime.now(UTC).isoformat(),
     }
@@ -199,10 +200,9 @@ def predict_uplift(bundle: UpliftBundle, features: pd.DataFrame) -> np.ndarray:
     subset = features.loc[:, list(bundle.features)]
     if not np.isfinite(subset.to_numpy()).all():
         raise ValueError("features contain non-finite values")
-    treated = bundle.model.predict_proba(_design(subset, np.ones(len(subset))))[:, 1]
-    control = bundle.model.predict_proba(_design(subset, np.zeros(len(subset))))[:, 1]
+    raw = uplift_effect(bundle.model, subset)
     scale = float(bundle.metadata.get("uplift_scale", 1.0))
-    return np.asarray((treated - control) * scale, dtype=float)
+    return np.asarray(raw * scale, dtype=float)
 
 
 def uplift_metadata_path(path: Path | str) -> Path:
@@ -227,4 +227,8 @@ def load_uplift(path: Path | str) -> UpliftBundle:
     bundle = joblib.load(target)
     if not isinstance(bundle, UpliftBundle):
         raise ValueError("model file does not contain an uplift bundle")
+    if not bundle.features or float(bundle.metadata.get("uplift_scale", 0)) <= 0:
+        raise ValueError("uplift bundle has an invalid feature list or calibration scale")
+    if "evaluation" not in bundle.metadata:
+        raise ValueError("uplift bundle has no cross-fitted evaluation")
     return bundle
