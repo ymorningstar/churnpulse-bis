@@ -86,11 +86,13 @@ A randomised experiment is generated from at-risk snapshots:
   effect is heterogeneous in price sensitivity and engagement;
 - `true_uplift` is stored for evaluation only and is never a model feature.
 
-Uplift estimation is a T-learner: one retention classifier trained on treated rows, one
-on control rows, both with the same feature order. Predicted uplift is
-`P(retain | treatment) - P(retain | control)`. Evaluation on a held-out experiment split:
+Uplift estimation is a cross-fitted S-learner: one logistic retention model with treatment
+and treatment-by-engagement/tenure interactions, trained in five folds so every experiment
+row receives an out-of-fold prediction. Predicted uplift is
+`P(retain | treatment = 1) - P(retain | treatment = 0)`, scaled once so its mean matches
+the observed randomised difference. Evaluation uses all out-of-fold predictions:
 
-- Qini curve and Qini coefficient;
+- Qini curve and Qini coefficient over the full cross-fitted experiment;
 - decile table of mean predicted uplift vs observed retention difference;
 - uplift@top-30% and observed incremental retention at the same cut.
 
@@ -110,7 +112,9 @@ cost per member, and a horizon in months.
 - net = saved revenue - cost; ROI = net / cost;
 - break-even uplift = cost / (members * mean monthly fee * horizon);
 - sensitivity table over uplift multipliers (0.5, 0.75, 1.0, 1.25) and offer costs
-  (0.75x, 1x, 1.25x).
+  (0.75x, 1x, 1.25x);
+- when `--max-members` caps the budget, three policies ranked by churn probability, by
+  predicted uplift, and by their product, each evaluated on the same subset size.
 
 The simulator is an expected-value calculator under stated assumptions. It is not a
 causal guarantee, and the report repeats that.
@@ -126,7 +130,7 @@ churnpulse retention --data ... [--cohorts 8] [--json]
 churnpulse uplift train --experiment ... --model artifacts/uplift.joblib [--json]
 churnpulse uplift evaluate --experiment ... --model ... [--json]
 churnpulse roi --data ... --churn-model ... --uplift-model ...
-               --offer-cost 20 --horizon 6 [--json]
+               --offer-cost 20 --horizon 6 [--max-members N] [--json]
 churnpulse report --data ... --experiment ... --churn-model ... --uplift-model ...
                   --out reports/churn.html [--json]
 churnpulse --version

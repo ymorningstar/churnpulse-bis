@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests
+      - run: mypy src
+      - run: pytest
+      - name: End-to-end smoke run
+        run: |
+          churnpulse generate --out /tmp/members.csv --experiment-out /tmp/experiment.csv \
+            --members 600 --months 14 --seed 4
+          churnpulse train --data /tmp/members.csv --model /tmp/churn.joblib --json
+          churnpulse uplift train --experiment /tmp/experiment.csv --model /tmp/uplift.joblib --json
+          churnpulse evaluate --data /tmp/members.csv --model /tmp/churn.joblib --json
+          churnpulse retention --data /tmp/members.csv --cohorts 3 --json
+          churnpulse roi --data /tmp/members.csv --churn-model /tmp/churn.joblib \
+            --uplift-model /tmp/uplift.joblib --max-members 50 --json
+          churnpulse report --data /tmp/members.csv --experiment /tmp/experiment.csv \
+            --churn-model /tmp/churn.joblib --uplift-model /tmp/uplift.joblib \
+            --out /tmp/report.html --max-members 50
