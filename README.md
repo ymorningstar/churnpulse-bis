@@ -89,7 +89,7 @@ Benchmark result on 5,000 experiment rows:
 
 | Metric | Value |
 | --- | --- |
-| Qini AUC | 0.7103 |
+| Qini AUC | 0.7111 |
 | Observed uplift, all rows | 6.43 pp |
 | Observed uplift, top 30% | 12.94 pp |
 | Calibration scale | 1.0023 |

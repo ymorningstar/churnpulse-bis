@@ -88,8 +88,8 @@ Five-fold out-of-fold predictions over all 5,000 experiment rows; the scale fact
 
 | Metric | Value |
 | --- | --- |
-| Qini AUC | 0.7103 |
-| Qini coefficient (AUC - 0.5) | 0.2103 |
+| Qini AUC | 0.7111 |
+| Qini coefficient (AUC - 0.5) | 0.2111 |
 | Observed uplift, all rows | 6.43 pp |
 | Observed uplift, top 30% by prediction | 12.94 pp |
 | Predicted uplift, decile 1 | 15.70 pp |
