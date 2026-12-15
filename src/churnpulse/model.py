@@ -114,7 +114,10 @@ def train_churn(
     model = HistGradientBoostingClassifier(**CHURN_PARAMS, random_state=seed)
     model.fit(X_train, y_train, sample_weight=sample_weight)
     validation_scores = model.predict_proba(X_validation)[:, 1]
-    threshold, validation_f1 = select_threshold(np.asarray(y_validation, dtype=int), validation_scores)
+    threshold, validation_f1 = select_threshold(
+        np.asarray(y_validation, dtype=int),
+        validation_scores,
+    )
     validation = evaluate_churn(
         np.asarray(y_validation, dtype=int), validation_scores, threshold
     ).as_dict()
@@ -126,7 +129,7 @@ def train_churn(
         "split": split.describe(),
         "params": dict(CHURN_PARAMS),
         "seed": seed,
-        "train_rows": int(len(X_train)),
+        "train_rows": len(X_train),
         "train_churn": positives,
         "created_at": datetime.now(UTC).isoformat(),
     }
@@ -164,4 +167,8 @@ def load_churn(path: Path | str) -> ChurnBundle:
     bundle = joblib.load(target)
     if not isinstance(bundle, ChurnBundle):
         raise ValueError("model file does not contain a churn bundle")
+    if not bundle.features or not 0 < bundle.threshold < 1:
+        raise ValueError("model bundle has invalid features or threshold")
+    if "features" in bundle.metadata and list(bundle.features) != bundle.metadata["features"]:
+        raise ValueError("model metadata does not match the stored feature order")
     return bundle

@@ -10,6 +10,11 @@ import pandas as pd
 def cohort_retention(members: pd.DataFrame, max_offsets: int = 12) -> dict[str, Any]:
     if max_offsets < 1:
         raise ValueError("max_offsets must be at least 1")
+    missing = [
+        column for column in ("member_id", "month", "signup_month") if column not in members.columns
+    ]
+    if missing:
+        raise ValueError(f"missing required columns: {', '.join(missing)}")
     months = sorted(members["month"].astype(str).unique())
     month_index = {month: index for index, month in enumerate(months)}
     sizes = members.groupby("signup_month")["member_id"].nunique()
