@@ -58,7 +58,8 @@ def _qini(
     control_success = np.cumsum(retained[order] * (1 - treatment[order]))
     treated_count = np.cumsum(treatment[order])
     control_count = np.cumsum(1 - treatment[order])
-    valid = control_count > 0
+    # Wait until both arms have a few observations; early ratios explode otherwise.
+    valid = (control_count >= 3) & (treated_count >= 3)
     if not valid.any():
         return 0.0, 0.0
     qini = treated_success[valid] - control_success[valid] * (
@@ -67,8 +68,8 @@ def _qini(
     final = float(qini[-1])
     if final <= 0:
         return 0.0, 0.0
-    normalized = float(np.mean(qini / final))
-    return round(min(normalized, 1.0), 6), round(normalized - 0.5, 6)
+    normalized = float(np.clip(np.mean(qini / final), 0.0, 1.0))
+    return round(normalized, 6), round(normalized - 0.5, 6)
 
 
 def _observed_difference(
