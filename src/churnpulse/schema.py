@@ -89,7 +89,8 @@ def validate_members(frame: pd.DataFrame) -> None:
         raise ValueError("member_id + month must be unique")
     if not frame["churn_next"].isin([0, 1]).all():
         raise ValueError("churn_next must be 0 or 1")
-    for column, allowed in (("plan", PLANS), ("acquisition_channel", CHANNELS), ("home_studio", STUDIOS)):
+    categorical = (("plan", PLANS), ("acquisition_channel", CHANNELS), ("home_studio", STUDIOS))
+    for column, allowed in categorical:
         unknown = sorted(set(frame[column].astype(str)) - set(allowed))
         if unknown:
             raise ValueError(f"{column} has unknown values: {', '.join(unknown[:5])}")
@@ -124,7 +125,8 @@ def validate_experiment(frame: pd.DataFrame) -> None:
         raise ValueError("retained_90d must be 0 or 1")
     if frame["treatment"].nunique() < 2:
         raise ValueError("experiment needs both treated and control rows")
-    for column, allowed in (("plan", PLANS), ("acquisition_channel", CHANNELS), ("home_studio", STUDIOS)):
+    categorical = (("plan", PLANS), ("acquisition_channel", CHANNELS), ("home_studio", STUDIOS))
+    for column, allowed in categorical:
         unknown = sorted(set(frame[column].astype(str)) - set(allowed))
         if unknown:
             raise ValueError(f"{column} has unknown values: {', '.join(unknown[:5])}")

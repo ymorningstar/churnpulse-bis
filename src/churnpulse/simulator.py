@@ -15,7 +15,6 @@ from .schema import (
     MEMBERS_COLUMNS,
     PLAN_CLASSES,
     PLAN_FEES,
-    PLANS,
     STUDIOS,
 )
 
@@ -24,7 +23,7 @@ PLAN_NAMES = ("flex", "standard", "unlimited")
 
 @dataclass(frozen=True)
 class SimulationConfig:
-    members: int = 5000
+    members: int = 12000
     months: int = 24
     seed: int = 7
     start_year: int = 2024
@@ -143,7 +142,7 @@ def simulate_members(config: SimulationConfig = SimulationConfig()) -> pd.DataFr
                     "monthly_fee": float(fees[index]),
                     "auto_renew": int(auto_renew[index]),
                     "classes_30d": int(classes),
-                    "classes_prev_30d": int(round(previous_classes)),
+                    "classes_prev_30d": round(previous_classes),
                     "app_logins_30d": int(logins),
                     "missed_bookings_30d": int(missed),
                     "support_tickets_90d": int(sum(ticket_window)),
@@ -185,7 +184,11 @@ def simulate_offer_experiment(
         + (at_risk["auto_renew"] == 0).astype(int)
     )
     candidates = at_risk.loc[risk_points >= 1].copy()
-    candidates = candidates.sort_values("tenure_months").groupby("member_id", as_index=False).tail(1)
+    candidates = (
+        candidates.sort_values("tenure_months")
+        .groupby("member_id", as_index=False)
+        .tail(1)
+    )
     if len(candidates) > config.experiment_size:
         chosen = rng.choice(len(candidates), size=config.experiment_size, replace=False)
         candidates = candidates.iloc[np.sort(chosen)]
@@ -215,7 +218,9 @@ def simulate_offer_experiment(
     retention_probability = np.where(treatment == 1, probability_treated, probability_control)
     retained = (rng.random(len(candidates)) < retention_probability).astype(int)
 
-    frame = candidates.loc[:, [column for column in EXPERIMENT_COLUMNS if column in candidates.columns]].copy()
+    frame = candidates.loc[
+        :, [column for column in EXPERIMENT_COLUMNS if column in candidates.columns]
+    ].copy()
     frame["treatment"] = treatment
     frame["retained_90d"] = retained
     frame["true_uplift"] = true_uplift
