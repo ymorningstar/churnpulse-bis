@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from churnpulse.features import build_features
 from churnpulse.schema import (
     EXPERIMENT_COLUMNS,
     MEMBERS_COLUMNS,
@@ -109,6 +110,18 @@ def test_write_and_load_round_trip(small: pd.DataFrame, tmp_path: Path) -> None:
     assert len(loaded_experiment) == len(experiment)
     assert tuple(loaded_members.columns) == MEMBERS_COLUMNS
     assert tuple(loaded_experiment.columns) == EXPERIMENT_COLUMNS
+
+
+def test_shipped_examples_are_usable() -> None:
+    root = Path(__file__).resolve().parents[1] / "examples"
+    members = load_members(root / "members-sample.csv")
+    experiment = load_experiment(root / "experiment-sample.csv")
+    validate_members(members)
+    validate_experiment(experiment)
+    features, meta = build_features(members)
+    assert len(features) == len(meta) == len(members)
+    experiment_features, _ = build_features(experiment)
+    assert len(experiment_features) == len(experiment)
 
 
 def test_configuration_guards() -> None:
