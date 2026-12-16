@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]" pyinstaller
+
+      - run: ruff check src tests
+      - run: mypy src
+      - run: pytest
+
+      - name: Build one-file Windows executable
+        run: |
+          pyinstaller --noconfirm --clean --onefile --name churnpulse `
+            --paths src `
+            --collect-all sklearn `
+            --collect-all joblib `
+            --collect-all scipy `
+            --collect-all pandas `
+            --collect-all numpy `
+            packaging/entry.py
+
+      - name: Assemble release assets
+        shell: pwsh
+        run: |
+          $version = (python -c "import churnpulse; print(churnpulse.__version__)")
+          $asset = "churnpulse-$version-windows-x64.exe"
+          Copy-Item "dist/churnpulse.exe" $asset
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset" | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          & "./$asset" --version
+          New-Item -ItemType Directory tmp | Out-Null
+          & "./$asset" generate --out tmp/members.csv --experiment-out tmp/experiment.csv --members 400 --months 12 --seed 4
+          & "./$asset" train --data tmp/members.csv --model tmp/churn.joblib --json
+          & "./$asset" uplift train --experiment tmp/experiment.csv --model tmp/uplift.joblib --json
+          & "./$asset" retention --data tmp/members.csv --cohorts 3 --json
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $version = (python -c "import churnpulse; print(churnpulse.__version__)")
+          $asset = "churnpulse-$version-windows-x64.exe"
+          $notes = @"
+          Standalone Windows x64 executable for churnpulse-bis $version, built on windows-latest from the tagged commit with PyInstaller.
+
+          This is a single-file CLI binary with Python, scikit-learn, and joblib embedded. It is not an installer and it is not code-signed, so SmartScreen may warn on first run.
+
+          Usage: verify against SHA256SUMS.txt, then run ``churnpulse.exe --version``, ``churnpulse.exe generate ...``, ``churnpulse.exe train ...``. Data is synthetic; nothing is uploaded anywhere.
+          "@
+          gh release create "${{ github.ref_name }}" `
+            --title "${{ github.ref_name }}" `
+            --notes $notes `
+            $asset SHA256SUMS.txt

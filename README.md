@@ -156,6 +156,21 @@ churnpulse report --data data/members.csv --experiment data/experiment.csv \
 
 The package is not on PyPI; the editable install is the supported path. This is a CLI and library, not a service, so there is no Docker image. Outputs go to git-ignored `data/`, `artifacts/`, and `reports/`.
 
+### Windows executable
+
+Tagged builds publish `churnpulse-<version>-windows-x64.exe` under
+[Releases](https://github.com/ymorningstar/churnpulse-bis/releases/latest). It is a
+PyInstaller one-file CLI with Python, scikit-learn, and joblib embedded: not an installer,
+unsigned, and it unpacks for a few seconds on first start. The tag workflow generates a
+synthetic membership export, trains churn and uplift models, and computes cohorts before
+publishing. Verify the download first:
+
+```powershell
+certutil -hashfile .\churnpulse-0.2.0-windows-x64.exe SHA256
+.\churnpulse-0.2.0-windows-x64.exe --version
+.\churnpulse-0.2.0-windows-x64.exe generate --out data\members.csv --experiment-out data\experiment.csv
+```
+
 ## Command deck
 
 ### `churnpulse generate`
